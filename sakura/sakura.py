@@ -19,6 +19,10 @@ sys.path.insert(0, HERE)
 from art import MODES, sgr  # noqa: E402
 from scene import Scene, desk_box, shell_size  # noqa: E402
 try:
+    import config  # noqa: E402  (your settings: ~/.config/sakura/settings.toml)
+except Exception:                                                   # never let a bad settings module stop the desk
+    config = None
+try:
     import dormant  # noqa: E402  (the night screen a window sleeps into when left alone)
 except Exception:                                                   # it must never take the scene down
     dormant = None
@@ -119,7 +123,7 @@ def fx_mtime(path):
 
 def greeting():
     try:
-        name = pwd.getpwuid(os.getuid()).pw_gecos.split()
+        name = (config.name() if config else pwd.getpwuid(os.getuid()).pw_gecos).split()
         name = name[0].lower() if name else ""
     except (KeyError, IndexError):
         name = ""
@@ -147,7 +151,7 @@ def handle_input(data, scene, now, desk=False):
                 if b & 64:
                     scene.gust(now, 2.5 if b & 1 else -2.5, 4)
                 elif press and not b & 32 and (b & 3) != 3:
-                    if scene.fisherman_at(x - 1, y - 1, now):
+                    if scene.fisherman_at(x - 1, y - 1, now) and (not config or config.addon("fisherman")):
                         open_log(scene, desk)
                     else:
                         scene.burst(now, x - 1, y - 1)
@@ -201,6 +205,9 @@ def main():
         return
     h = time.localtime().tm_hour
     mode = "dawn" if 5 <= h < 8 else "day" if 8 <= h < 17 else "dusk" if 17 <= h < 20 else "night"
+    fixed = config.get("desk.time_of_day") if config else "auto"   # a fixed light from your settings
+    mode = fixed if fixed in MODES else mode
+    desk_fps = config.get("desk.fps", 12) if config else 12
     fd, out = 0, sys.stdout
     old = termios.tcgetattr(fd)
     new = termios.tcgetattr(fd)
@@ -307,7 +314,7 @@ def main():
             out.write(render(frame, prev))
             out.flush()
             prev = frame
-            fps = 30 if scene.fx else 2 if dormant_on else 12 if desk else 20 if scene.W * scene.H <= 5000 else 15  # desk: go easy
+            fps = 30 if scene.fx else 2 if dormant_on else desk_fps if desk else 20 if scene.W * scene.H <= 5000 else 15  # desk: go easy
             wait = max(0.0, 1 / fps - (time.monotonic() - now))
             ready, _, _ = select.select([fd], [], [], min(wait, 0.05) if carry else wait)
             data = b""

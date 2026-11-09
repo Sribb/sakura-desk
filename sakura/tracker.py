@@ -13,8 +13,14 @@ The day turns over at 4am, so a late night still counts as today. Data: ~/.confi
 import calendar, datetime, json, os, re, select, signal, sys, termios, tty, unicodedata
 
 PATH = os.environ.get("SAKURA_LOG") or os.path.expanduser("~/.config/sakura/tracker.json")
-DEFAULT_TASKS = [("gym", "Gym"), ("study", "Study"), ("creatine", "Creatine"), ("sleep", "Sleep 7h+"),
-                 ("water", "Water")]
+DEFAULT_TASKS = [("gym", "Gym"), ("study", "Study"), ("sleep", "Sleep 7h+"), ("water", "Water")]
+try:                                                                # your own habits, from your settings
+    sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+    import config
+    DEFAULT_TASKS = [(re.sub(r"[^a-z0-9]+", "-", t.lower()).strip("-") or "task", t)
+                     for t in config.get("fisherman.tasks", [])] or DEFAULT_TASKS
+except Exception:
+    pass
 SHOP = [("lily", "lily pads & a lotus", 10), ("lantern", "stone lantern", 20), ("koi", "koi in the lake", 30),
         ("torii", "torii in the lake", 50)]
 STREAKS = [("fireflies", "fireflies at dusk", 7), ("golden koi", "a golden koi", 14)]

@@ -15,6 +15,16 @@ FX_RAMP = "@%#*+=-:. "                      # dense -> settled, for the box's fa
 BOX_BG, BOX_EDGE = (22, 22, 24), (244, 182, 204)
 LACQUER, TIP, SILL, PLAQUE, GOLD = (200, 62, 46), (150, 40, 32), (172, 52, 40), (34, 24, 27), (232, 192, 116)
 SEAL, PAPER = (120, 22, 28), (255, 238, 224)
+try:
+    import config  # noqa: E402  (your settings: ~/.config/sakura/settings.toml)
+except Exception:                                                   # never let a bad settings module stop the desk
+    config = None
+if config:                                                          # the frame's colours come from your settings
+    try:
+        LACQUER = config.rgb(config.get("colors.frame"))
+        TIP, SILL, SEAL = config.shade(LACQUER, 0.75), config.shade(LACQUER, 0.86), config.rgb(config.get("colors.seal"))
+    except Exception:
+        pass
 KASAGI = (44, 30, 32)                       # the torii's black top beam, as on the lake torii (decor.py "D")
 
 
@@ -23,7 +33,7 @@ def desk_box(cols, rows):
     side, leaving sky above it, the lake and deck below it, and the tree to its right."""
     if cols < 70 or rows < 18:
         return 1, 1, cols - 2, rows - 2
-    return 1, 1, round(cols * 0.62), rows - 3                       # big, anchored left; deck stays visible
+    return 1, 1, round(cols * (config.get("desk.box_width", 0.62) if config else 0.62)), rows - 3                       # big, anchored left; deck stays visible
 
 
 def shell_size(cols, rows):
@@ -165,7 +175,8 @@ class Scene:
         if seen != self.log_seen:
             self.log_seen = seen
             try:
-                self.have = tracker.stats(tracker.load())["unlocked"]
+                self.have = (tracker.stats(tracker.load())["unlocked"]   # unlocks: the fisherman add-on
+                             if not config or config.addon("fisherman") else set())
             except Exception:                                       # a bad log must never take the scene down
                 self.have = set()
 

@@ -74,6 +74,16 @@ def short(name):
     return name.split(":", 1)[-1]
 
 
+def addon(name):
+    """Is this add-on on in your settings? (If the settings can't be read, everything stays on.)"""
+    try:
+        sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+        import config
+        return config.addon(name)
+    except Exception:
+        return True
+
+
 def tmux(sock, *args):
     return subprocess.run([TMUX, "-S", sock, *args], capture_output=True, text=True)
 
@@ -135,7 +145,10 @@ def main(argv):
             tmux(sock, "display-message", "no quota info yet; try again in a moment")
     elif cmd == "click" and len(rest) >= 2:
         what, client, session = rest[0], rest[1], (rest[2] if len(rest) > 2 else "")
-        if what == "new":
+        if what == "new" and not addon("accounts"):              # no accounts add-on: a plain Claude tab
+            tmux(sock, "new-window", *(["-t", f"={session}:"] if session else []), "-n", "claude",
+                 os.environ.get("SAKURA_PLAIN_CLAUDE_CMD", "claude") + '; exec "${SHELL:-/bin/zsh}" -l')
+        elif what == "new":
             menu(sock, client, session)
         elif what == "best":
             main(["-S", sock, "best", session])
@@ -154,10 +167,10 @@ def main(argv):
         elif what == "hide" and session:                            # same as ctrl-], which stays as the fallback
             subprocess.run(["sh", os.path.join(os.path.dirname(os.path.realpath(__file__)), "desk.sh"), "hide",
                             session, client], stdin=subprocess.DEVNULL, capture_output=True, timeout=5)
-        elif what == "accounts":
+        elif what == "accounts" and addon("accounts"):
             tmux(sock, "display-popup", "-c", client, "-E", "-w", "80%", "-h", "75%", "-b", "rounded",
                  "-S", "fg=#c8b6ff", "-T", " accounts ", os.environ.get("SAKURA_ACCOUNTS_CMD", "clausona use"))
-        elif what == "vpn":                                         # Proton VPN switch (vpn.py)
+        elif what == "vpn" and addon("vpn"):                                         # Proton VPN switch (vpn.py)
             vpn = os.path.join(os.path.dirname(os.path.realpath(__file__)), "vpn.py")
             tmux(sock, "display-popup", "-c", client, "-E", "-w", "76", "-h", "22", "-b", "rounded",
                  "-S", "fg=#a8d8c8", "-T", " vpn ", f"python3 {shlex.quote(vpn)} -S {shlex.quote(sock)}")
