@@ -5,6 +5,8 @@
 #   sakura-desk status          on or off, and does it pass its health check?
 #   sakura-desk tabs            open your running Claude/shell tabs from any plain terminal
 #   sakura-desk intro on | off  play the name intro (intro.py) on every new window, or stop
+#   sakura-desk settings        open your settings file (everything is in there)
+#   sakura-desk reload          apply changed settings to open windows
 #   sakura-desk dormant [now | on | off | MINUTES]
 #                               the night screen a window sleeps into when left alone (dormant.py)
 #
@@ -46,6 +48,7 @@ preflight() {
 case "$1" in
   start)
     [ -e "$OFF" ] && exit 1
+    python3 "$DIR/config.py" tmux >/dev/null 2>&1      # your settings -> the tmux snippets
     preflight || exit 1
     mkdir -p "$STATE" && find "$STATE" \( -name '*.fx' -o -name '*.refit' \) -mtime +1 -delete 2>/dev/null
     # tidy up views of the tabs left behind by windows that are gone (tabs themselves are untouched)
@@ -56,7 +59,9 @@ case "$1" in
       esac
     done
     # the name intro (opt-in): the window is unusable until you continue; any failure just skips it
-    [ -e "$INTRO" ] && { python3 "$DIR/intro.py" </dev/tty >/dev/tty 2>/dev/null || true; }
+    if [ -e "$INTRO" ] || [ "$(python3 "$DIR/config.py" get intro.enabled 2>/dev/null)" = true ]; then
+      python3 "$DIR/intro.py" </dev/tty >/dev/tty 2>/dev/null || true
+    fi
     id="sakura-$$"
     t0=$(date +%s)
     outer new-session -s "$id" -e "SAKURA_ID=$id" -e "SAKURA_CWD=$PWD" -e COLORTERM=truecolor \
@@ -170,17 +175,28 @@ case "$1" in
     ;;
   intro)
     case "$2" in
-      on)  touch "$INTRO" && echo "the name intro will play on every new Terminal window ('sakura-desk intro off' to stop)" ;;
-      off) rm -f "$INTRO" && echo "the name intro is off (play it anytime with 'sakura-intro')" ;;
+      on)  python3 "$DIR/config.py" set intro.enabled true >/dev/null; touch "$INTRO" && echo "the name intro will play on every new Terminal window ('sakura-desk intro off' to stop)" ;;
+      off) python3 "$DIR/config.py" set intro.enabled false >/dev/null; rm -f "$INTRO" && echo "the name intro is off (play it anytime with 'sakura-intro')" ;;
       *)   if [ -e "$INTRO" ]; then echo "intro: on"; else echo "intro: off"; fi ;;
     esac
+    ;;
+  settings)
+    # your settings file (one commented file); `sakura-desk reload` applies changes to open windows
+    path=$(python3 "$DIR/config.py" init) && { open -t "$path" 2>/dev/null || "${EDITOR:-vi}" "$path"; }
+    ;;
+  reload)
+    python3 "$DIR/config.py" tmux >/dev/null 2>&1
+    outer source-file "$DIR/outer.tmux.conf" 2>/dev/null
+    inner source-file "$DIR/inner.tmux.conf" 2>/dev/null
+    pkill -TERM -f "$DIR/sakura.py --desk" 2>/dev/null       # the scenes restart with the new settings
+    echo "settings applied to open desk windows"
     ;;
   dormant)
     shift
     exec python3 "$DIR/dormant.py" "$@"
     ;;
   *)
-    echo "usage: sakura-desk off | on | status | tabs | intro on|off | dormant [now|on|off|MINUTES]" >&2
+    echo "usage: sakura-desk off | on | status | tabs | intro on|off | settings | reload | dormant [now|on|off|MINUTES]" >&2
     exit 2
     ;;
 esac

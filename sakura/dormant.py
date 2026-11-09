@@ -28,7 +28,7 @@ HERE = os.path.dirname(os.path.realpath(__file__))
 OUTER = os.environ.get("SAKURA_OUTER", "sakura")
 INNER = os.environ.get("SAKURA_INNER", "sakura-shell")
 STATE = os.environ.get("SAKURA_STATE") or os.path.expanduser("~/.cache/sakura")
-CONF = os.environ.get("SAKURA_DORMANT_CONF") or os.path.expanduser("~/.config/sakura/dormant.json")
+CONF = os.environ.get("SAKURA_DORMANT_CONF")      # tests only: a private json file instead of the settings
 QUOTA = os.path.expanduser("~/.cache/sakura/quota.json")
 DEFAULTS = {"enabled": True, "minutes": 10}
 FADE_OUT = 0.7                              # the scene's box fade-out plays before the night screen
@@ -52,7 +52,19 @@ BLACK = (0, 0, 0)
 
 
 # ---- settings and state ------------------------------------------------------------------------
+def _config():
+    sys.path.insert(0, HERE)
+    import config
+    return config
+
+
 def settings():
+    if not CONF:                                                # your settings: [dormant] in settings.toml
+        try:
+            c = _config()
+            return {"enabled": bool(c.get("dormant.enabled", True)), "minutes": c.get("dormant.minutes", 10)}
+        except Exception:
+            return dict(DEFAULTS)
     try:
         with open(CONF) as fh:
             d = json.load(fh)
@@ -62,6 +74,11 @@ def settings():
 
 
 def save_settings(d):
+    if not CONF:
+        c = _config()
+        c.set_value("dormant.enabled", d["enabled"])
+        c.set_value("dormant.minutes", d["minutes"])
+        return
     os.makedirs(os.path.dirname(CONF), exist_ok=True)
     tmp = CONF + ".tmp"
     with open(tmp, "w") as fh:
@@ -259,6 +276,10 @@ class Night:
     def __init__(self, W, H):
         self.W, self.H, self.scene, self.mode = W, H, None, None
         self.stats_at, self.usage, self.tabs = -1e9, [], []
+        try:
+            self.accounts = _config().addon("accounts")      # usage needs the accounts add-on
+        except Exception:
+            self.accounts = False
         self.stars = [(random.randrange(W), random.randrange(max(1, H * 2 // 3)), random.uniform(0, 6.3))
                       for _ in range(W * H // 40)]
         self.art()
@@ -339,7 +360,7 @@ class Night:
     def overlay(self, f, now):
         W, H = self.W, self.H
         if now - self.stats_at > 15:                            # usage and tabs, every 15 s
-            self.stats_at, self.usage, self.tabs = now, usage_rows(), tab_rows()
+            self.stats_at, self.usage, self.tabs = now, usage_rows() if self.accounts else [], tab_rows()
         lt = time.localtime()
         big = W >= 110 and H >= 34
         sx, sy = (2, 2) if big else (1, 2) if W >= 70 else (1, 1)
@@ -351,7 +372,7 @@ class Night:
         y = y0 + rows + 1
         self.put(f, x0, y, day, SOFT)
         y += 2
-        lines = [("claude", GOLD, [])]
+        lines = [("claude", GOLD, [])] if self.accounts else []
         for name, s5, wk, reset in self.usage:
             m5, c5 = meter(s5)
             mw, cw = meter(wk)
@@ -359,9 +380,9 @@ class Night:
                                        (f" {'?' if s5 is None else round(s5):>3}%   ", SOFT), ("week ", DIMTXT), (mw, cw),
                                        (f" {'?' if wk is None else round(wk):>3}%", SOFT),
                                        (f"   resets {reset}" if reset else "", DIMTXT)]))
-        if not self.usage:
+        if self.accounts and not self.usage:
             lines.append((None, None, [("usage not loaded yet", DIMTXT)]))
-        lines += [("", None, []), ("tabs", GOLD, [])]
+        lines += ([("", None, [])] if self.accounts else []) + [("tabs", GOLD, [])]
         for idx, name, st, col in self.tabs[:max(0, H - y - 8)]:
             nm = name if len(name) <= 28 else name[:27] + "…"
             lines.append((None, None, [(f"{idx:>2} ", DIMTXT), (f"{nm:<29}", SOFT), ("● " if st == "working" else "  ", col), (st, col)]))
