@@ -8,6 +8,7 @@
 #   sakura-desk settings        open your settings file (everything is in there)
 #   sakura-desk reload          apply changed settings to open windows
 #   sakura-desk dormant [now | on | off | MINUTES]
+#   sakura-desk play LINK       the player add-on (play.py)
 #                               the night screen a window sleeps into when left alone (dormant.py)
 #
 # Safety net (so a broken desk never leaves you without a shell):
@@ -191,12 +192,21 @@ case "$1" in
     pkill -TERM -f "$DIR/sakura.py --desk" 2>/dev/null       # the scenes restart with the new settings
     echo "settings applied to open desk windows"
     ;;
+  play)
+    # the player add-on: a tiny floating video player docked over the scene (needs mpv)
+    shift
+    if [ "$(python3 "$DIR/config.py" get addons.player 2>/dev/null)" != true ]; then
+      echo "the player is an add-on: turn it on with 'sakura-desk settings' (addons.player = true)" >&2
+      exit 1
+    fi
+    exec python3 "$DIR/play.py" "$@"
+    ;;
   dormant)
     shift
     exec python3 "$DIR/dormant.py" "$@"
     ;;
   *)
-    echo "usage: sakura-desk off | on | status | tabs | intro on|off | settings | reload | dormant [now|on|off|MINUTES]" >&2
+    echo "usage: sakura-desk off | on | status | tabs | intro on|off | settings | reload | dormant [now|on|off|MINUTES] | play LINK" >&2
     exit 2
     ;;
 esac

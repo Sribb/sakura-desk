@@ -338,9 +338,9 @@ def screen(s, info, error, t, rot):
     }.get(s, (" ○ UNPROTECTED ", BAD, "this Wi-Fi can see what you visit"))
     sc.text(x, 1, pill, (16, 16, 26), colour, True)
     sc.text(x, 3, line, INK)
-    rows = [("Server", info["server"] or "—"), ("Location", place[0] if place else "—"),
-            ("Protocol", info["protocol"] or "—"), ("Server IP", info["ip"] or "—"),
-            ("Connected", duration(time.time() - info["since"]) if s == "connected" and info["since"] else "—")]
+    rows = [("Server", info["server"] or "-"), ("Location", place[0] if place else "-"),
+            ("Protocol", info["protocol"] or "-"), ("Server IP", info["ip"] or "-"),
+            ("Connected", duration(time.time() - info["since"]) if s == "connected" and info["since"] else "-")]
     for i, (k, v) in enumerate(rows):
         sc.text(x, 5 + i, f"{k:<11}", MUTED)
         sc.text(x + 11, 5 + i, v[:max(4, W - x - 13)], INK if s == "connected" else MUTED)

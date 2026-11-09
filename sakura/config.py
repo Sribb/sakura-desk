@@ -34,7 +34,7 @@ SCHEMA = [
     ("addons", "accounts", False, "Claude accounts via clausona: pick an account per tab, usage on each tab, an accounts button."),
     ("addons", "vpn", False, "A Proton VPN button on the bar (needs the Proton VPN app)."),
     ("addons", "fisherman", False, "Click the fisherman for a habit log; checking things off unlocks things in the lake."),
-    ("addons", "player", False, "The `play` command: a tiny floating music player (needs mpv)."),
+    ("addons", "player", False, "`sakura-desk play`: a tiny floating video player (needs mpv)."),
     ("fisherman", "tasks", ["Gym", "Study", "Sleep 7h+", "Water"], "The habits in the fisherman's log."),
 ]
 DEFAULTS = {}
