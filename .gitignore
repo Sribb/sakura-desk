@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+.DS_Store
+/dist/
+.claude-flow/
+.claude/
+.swarm/
