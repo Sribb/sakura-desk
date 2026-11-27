@@ -34,13 +34,13 @@ You need macOS, the Terminal app, and [Homebrew](https://brew.sh) (the installer
 and Python if you don't have them).
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/{{OWNER}}/sakura-desk/main/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/Sribb/sakura-desk/main/install.sh | sh
 ```
 
 Or from a clone:
 
 ```sh
-git clone https://github.com/{{OWNER}}/sakura-desk.git
+git clone https://github.com/Sribb/sakura-desk.git
 cd sakura-desk && ./install.sh
 ```
 
