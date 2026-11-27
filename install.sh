@@ -1,7 +1,7 @@
 #!/bin/sh
 # sakura-desk installer. From a clone:   ./install.sh [--yes] [--dev]
 # Or in one line (downloads the latest version first):
-#   curl -fsSL https://raw.githubusercontent.com/{{OWNER}}/sakura-desk/main/install.sh | sh
+#   curl -fsSL https://raw.githubusercontent.com/Sribb/sakura-desk/main/install.sh | sh
 #
 #   --yes   don't ask (install missing tools with Homebrew, add the Terminal hook)
 #   --dev   link the desk to this folder instead of copying it, so your edits are live
@@ -11,7 +11,7 @@
 # settings file, adds a short marked block to ~/.zshrc so new Terminal windows open the desk, and
 # builds Sakura.app in ~/Applications. ./uninstall.sh undoes all of it.
 set -e
-REPO="{{OWNER}}/sakura-desk"
+REPO="Sribb/sakura-desk"
 YES="" DEV=""
 for a in "$@"; do
   case "$a" in
