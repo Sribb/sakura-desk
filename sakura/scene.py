@@ -5,12 +5,9 @@ from art import (BLOOM_TONES, BLOSSOM, PALETTES, PETAL_CHARS, WARES, WOOD_TONES,
                  paint, paint_landscape, px_cell, ramp, tint)
 from bonsai import BUD, WOOD, Tree
 from decor import Decor
+from garden import SceneGarden                                      # the growing garden (garden.py)
 import tracker
 
-HINT = "click the fisherman for his log · space petals · scroll wind · ↑ new tree · ← → sky · enter close"
-HINT_SHORT = "space · click · scroll · ↑ tree · ← → sky · enter"
-HINT_DESK = "ctrl-] shell · ctrl-q plain · click the fisherman for his log · space petals · scroll wind · ↑ new tree · ← → sky"
-HINT_DESK_SHORT = "ctrl-] shell · ctrl-q plain · space · click · ↑ tree · ← → sky"
 FX_RAMP = "@%#*+=-:. "                      # dense -> settled, for the box's fade in / out
 BOX_BG, BOX_EDGE = (22, 22, 24), (244, 182, 204)
 LACQUER, TIP, SILL, PLAQUE, GOLD = (200, 62, 46), (150, 40, 32), (172, 52, 40), (34, 24, 27), (232, 192, 116)
@@ -36,9 +33,19 @@ def desk_box(cols, rows):
     return 1, 1, round(cols * (config.get("desk.box_width", 0.62) if config else 0.62)), rows - 3                       # big, anchored left; deck stays visible
 
 
+TERMINAL_MODE = os.path.expanduser("~/.config/sakura/terminal-mode")   # present = terminal-only mode
+
+
+def terminal_mode():
+    return os.path.exists(TERMINAL_MODE)
+
+
 def shell_size(cols, rows):
     """The shell popup's (cols, rows) in a window this size: between the posts, from under the beam
-    down over the sill (desk.sh popup places it; keep the two in step)."""
+    down over the sill (desk.sh popup places it; keep the two in step). Terminal-only mode: the
+    whole window."""
+    if terminal_mode():
+        return cols, rows
     _, _, w, h = desk_box(cols, rows)
     return w - 2, h - 1
 
@@ -93,13 +100,14 @@ class Cloud:
     __slots__ = ("x", "ix", "top", "rows", "w", "h", "lane", "speed", "alpha", "depth", "shape", "cells", "front")
 
 
-class Scene:
+class Scene(SceneGarden):
     def __init__(self, cols, rows, mode, desk=False):
         self.mode, self.rng, self.desk = mode, random.Random(), desk
         self.petals, self.wind, self.spawn_acc = [], 0.6, 0.0
-        self.greeting, self.show_hint, self.fx = ("", ""), False, None   # no key guide: the user knows them
+        self.greeting, self.show_hint, self.fx = ("", ""), False, None   # no key guide (removed): he knows them
         self.box_open, self.fx_at = False, -1e9                    # desk mode: is the shell box up?
         self.have, self.log_seen, self.log_checked, self.want_log = set(), None, -1e9, False
+        self.plant_garden()
         self.resize(cols, rows, animate=True)
 
     def resize(self, cols, rows, animate=False):
@@ -131,6 +139,7 @@ class Scene:
                 sl = box_x + box_w + 1
                 self.hb, self.px = (W - sl) * 0.9, round(sl + (W - sl) * 0.5)
                 self.fh = max(3, min(self.hz - 6, round(self.hb * 0.5)))
+        self.grow_to_garden(fresh=True)                             # a younger tree is smaller
         self.py = self.hz - self.fh
         self.sx = max(5, round(self.px - self.hb * 0.55))
         self.sy = min(max(6, round(self.py * 0.6)), self.hz - 4)
@@ -145,14 +154,19 @@ class Scene:
         self.cloud_seed = getattr(self, "cloud_seed", self.rng.random())   # same clouds after a resize
         self.clouds = self.make_clouds()
         self.build_base()
-        self.new_tree(animate, getattr(self, "tree_seed", None))
+        self.new_tree(animate, getattr(self, "tree_seed", None) or self.garden_seed(), replant=False)
 
-    def new_tree(self, animate=True, seed=None):
-        """A new tree, or (given its seed) the same tree re-fitted to a new window size."""
+    def new_tree(self, animate=True, seed=None, replant=True):
+        """A new tree, or (given its seed) the same tree re-fitted to a new window size. A new one is
+        replanted in the garden, so every window shows it from now on (its growth carries over)."""
         self.tree_seed = self.rng.random() if seed is None else seed
-        self.tree = Tree(self.W, self.soil, self.bx, self.TW, self.TH, self.deck_top, random.Random(self.tree_seed))
+        if seed is None and replant:
+            self.replant_garden(self.tree_seed)
+        tw, th, age = self.tree_box()                               # full-size design, drawn at its age
+        self.tree = Tree(self.W, self.soil, self.bx, tw, th, self.deck_top, random.Random(self.tree_seed), age)
         self.place_decor()
         self.grow_start = time.monotonic() if animate else -1e9
+        self.thin_tree()
         self.color_tree()
 
     def place_decor(self):
@@ -196,7 +210,7 @@ class Scene:
         def pot(v):
             return v if v is None or v.__class__ is float else tint(v, L)
 
-        self.tree_full = [(x, y, col(a), col(b)) for x, y, a, b in self.tree.cells]
+        self.tree_full = [(x, y, col(a), col(b)) for x, y, a, b in self.tree_cells]   # less any thinned
         self.pot_cells = [(x, y, pot(a), pot(b)) for x, y, a, b in self.tree.pot if y < self.H]
 
     def growing(self, el):
@@ -208,7 +222,7 @@ class Scene:
                 return None
             return wood[p[2]] if p[1] == WOOD else bud if el - p[0] < BUD else bloom[p[2]]
 
-        return [(x, y, col(a), col(b)) for x, y, a, b in self.tree.cells]
+        return [(x, y, col(a), col(b)) for x, y, a, b in self.tree_cells]
 
     # ---- clouds: pixel sprites baked into a sky layer, repainted only where one moves. They fly in
     # horizontal lanes: a lane drifts at one speed (higher = nearer = faster) and its clouds keep their
@@ -399,6 +413,7 @@ class Scene:
                 else:
                     row[x] = (" ", c, c)
         self.refresh_log(now)
+        self.refresh_garden(now)
         self.decor.draw_lake(f, now, self.have)                     # the fisherman, koi, pads, lake torii
         paint(f, self.pot_cells)
         el = now - self.grow_start                                  # the tree, revealed as it grows
@@ -409,11 +424,6 @@ class Scene:
             for row, text, col in ((1, self.greeting[0], (255, 236, 244)), (2, self.greeting[1], (226, 214, 232))):
                 for i, ch in enumerate(text[: max(0, W - self.greet_x - 2)]):
                     put(self.greet_x + i, row, ch, col)
-        if self.show_hint:
-            full, short = (HINT_DESK, HINT_DESK_SHORT) if self.desk else (HINT, HINT_SHORT)
-            hint = full if len(full) <= W - 4 else short[: W - 2]
-            for i, ch in enumerate(hint):
-                put(max(1, (W - len(hint)) // 2) + i, H - 1, ch, mix(self.ware["front"], (255, 236, 220), 0.75))
         if self.fx:
             try:
                 self.draw_fx(f, now)
@@ -450,7 +460,7 @@ class Scene:
             if el > 1.3:                                            # box is up by now (or never came)
                 self.fx = None
                 return
-            a = min(1.0, el / 0.30)
+            a = min(1.0, el / 0.18)                                   # quick: the box follows at 0.18 s
         else:
             a = 1.0 if el < 0.15 else 1.0 - (el - 0.15) / 0.40      # hold while the real box closes
             if a <= 0:

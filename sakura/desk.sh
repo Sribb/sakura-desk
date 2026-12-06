@@ -10,6 +10,12 @@
 #   sakura-desk dormant [now | on | off | MINUTES]
 #   sakura-desk play LINK       the player add-on (play.py)
 #                               the night screen a window sleeps into when left alone (dormant.py)
+#   sakura-desk constellation [set | clear | status]
+#                               the secret star shape that wakes the night screen (constellation.py)
+#   sakura-desk unlock          wake every sleeping window, from any terminal (always works)
+#   sakura-desk garden          how the bonsai is growing with your activity (garden.py)
+#   sakura-desk mode [terminal | desk | toggle]
+#                               terminal only (the box fills the window) or the desk scene
 #
 # Safety net (so a broken desk never leaves you without a shell):
 #   - start runs a preflight; if tmux, python, the code or the configs are broken it returns
@@ -29,6 +35,7 @@ TMUX_BIN="$(command -v tmux 2>/dev/null || echo /opt/homebrew/bin/tmux)"
 STATE="$HOME/.cache/sakura"
 OFF="$HOME/.sakura-off"
 INTRO="$HOME/.sakura-intro"                        # present = play the name intro before each desk
+MODE="$HOME/.config/sakura/terminal-mode"          # present = terminal-only mode (the box fills the window)
 PLAIN='env SAKURA_PLAIN=1 "${SHELL:-/bin/zsh}" -l'
 outer() { "$TMUX_BIN" -L sakura -f "$DIR/outer.tmux.conf" "$@"; }
 inner() { "$TMUX_BIN" -L sakura-shell -f "$DIR/inner.tmux.conf" "$@"; }
@@ -51,11 +58,12 @@ case "$1" in
     [ -e "$OFF" ] && exit 1
     python3 "$DIR/config.py" tmux >/dev/null 2>&1      # your settings -> the tmux snippets
     preflight || exit 1
-    mkdir -p "$STATE" && find "$STATE" \( -name '*.fx' -o -name '*.refit' \) -mtime +1 -delete 2>/dev/null
-    # tidy up views of the tabs left behind by windows that are gone (tabs themselves are untouched)
+    mkdir -p "$STATE" && find "$STATE" \( -name '*.fx' -o -name '*.refit' -o -name '*.switch' -o -name '*.win' \) -mtime +1 -delete 2>/dev/null
+    # tidy up views of the tabs left behind by windows that are gone (tabs themselves are untouched;
+    # terminal-only views clean themselves up: destroy-unattached)
     for s in $(inner ls -F '#{session_name}' 2>/dev/null); do
       case "$s" in
-        sakura-home) ;;
+        sakura-home|sakura-direct-*) ;;
         sakura-*) outer has-session -t "$s" 2>/dev/null || inner kill-session -t "$s" 2>/dev/null ;;
       esac
     done
@@ -63,14 +71,36 @@ case "$1" in
     if [ -e "$INTRO" ] || [ "$(python3 "$DIR/config.py" get intro.enabled 2>/dev/null)" = true ]; then
       python3 "$DIR/intro.py" </dev/tty >/dev/tty 2>/dev/null || true
     fi
-    id="sakura-$$"
-    t0=$(date +%s)
-    outer new-session -s "$id" -e "SAKURA_ID=$id" -e "SAKURA_CWD=$PWD" -e COLORTERM=truecolor \
-      "sh '$DIR/desk.sh' scene"
-    rc=$?
-    rm -f "$STATE/$id.fx"
-    [ $(( $(date +%s) - t0 )) -lt 4 ] && exit 1     # died right away: give a normal shell instead
-    exit $rc
+    t0=$(date +%s) first=1
+    # one loop per window: desk mode or terminal-only mode; switching modes (desk.sh mode) leaves a
+    # .switch note and ends the current view, and the loop comes back around in the other mode
+    while :; do
+      if [ -e "$MODE" ]; then
+        # terminal only: Terminal talks to your tabs directly. No scene and no popup layer in between,
+        # so typing and scrolling are as fast as plain tmux.
+        id="sakura-direct-$$"
+        unset TMUX TMUX_PANE
+        inner has-session -t sakura-home 2>/dev/null ||
+          inner new-session -d -s sakura-home -n shell -c "$PWD" 2>/dev/null || true
+        win=$(cat "$STATE/$id.win" 2>/dev/null); rm -f "$STATE/$id.win"
+        if [ -n "$win" ]; then
+          inner new-session -A -s "$id" -t sakura-home \; set destroy-unattached on \; select-window -t "$win"
+        else
+          inner new-session -A -s "$id" -t sakura-home \; set destroy-unattached on
+        fi
+        rc=$?
+      else
+        id="sakura-$$"
+        outer new-session -s "$id" -e "SAKURA_ID=$id" -e "SAKURA_CWD=$PWD" -e COLORTERM=truecolor \
+          "sh '$DIR/desk.sh' scene"
+        rc=$?
+        rm -f "$STATE/$id.fx"
+      fi
+      if [ -e "$STATE/$id.switch" ]; then rm -f "$STATE/$id.switch"; first=; continue; fi
+      [ -n "$first" ] && [ $(( $(date +%s) - t0 )) -lt 4 ] && exit 1   # died right away: normal shell instead
+      inner has-session -t sakura-home 2>/dev/null || exit 0           # every tab exited: close the window
+      exit $rc
+    done
     ;;
   scene)
     # restart the scene if it ever crashes, but only while this window's session still exists
@@ -102,10 +132,17 @@ case "$1" in
     # shellcheck disable=SC2046
     set -- $(box)
     [ $# -eq 4 ] || exit 0
+    if [ -e "$MODE" ]; then                         # terminal-only mode: the box is the whole window, no fade
+      # shellcheck disable=SC2046
+      set -- $(outer display -p -c "$c" '#{client_width} #{client_height}' 2>/dev/null)
+      [ $# -eq 2 ] || exit 0
+      outer display-popup -c "$c" -E -B -x 0 -y "$2" -w "$1" -h "$2" "sh '$DIR/desk.sh' shell"
+      exit 0
+    fi
     # let the scene play the fade-in first, then measure the window again: a resize during the fade
     # finds no box yet to refit, so the box used to open at the old size (dead rows under the bar)
     # shellcheck disable=SC2046
-    [ -n "$sid" ] && [ -z "$quiet" ] && fx "$sid" open && sleep 0.3 && set -- $(box)
+    [ -n "$sid" ] && [ -z "$quiet" ] && fx "$sid" open && sleep 0.18 && set -- $(box)
     [ $# -eq 4 ] || exit 0
     # borderless, between the posts, from under the beam down over the sill: the scene paints the
     # torii around it, and the shell's last bar row repaints the sill with its 桜 seal, the hide
@@ -115,8 +152,9 @@ case "$1" in
     exit 0
     ;;
   hide)
+    case "$2" in sakura-direct-*) exit 0 ;; esac  # terminal only: there's no scene to hide into
     fx "$2" close
-    sleep 0.12                                     # the scene starts its fade under the box first
+    sleep 0.06                                     # the scene starts its fade under the box first
     inner detach-client -t "$3"
     exit 0
     ;;
@@ -127,7 +165,12 @@ case "$1" in
     unset TMUX TMUX_PANE
     inner has-session -t sakura-home 2>/dev/null ||
       inner new-session -d -s sakura-home -n shell -c "${SAKURA_CWD:-$HOME}" 2>/dev/null || true
-    "$TMUX_BIN" -L sakura-shell -f "$DIR/inner.tmux.conf" new-session -A -s "$SAKURA_ID" -t sakura-home
+    win=$(cat "$STATE/$SAKURA_ID.win" 2>/dev/null); rm -f "$STATE/$SAKURA_ID.win"
+    if [ -n "$win" ]; then
+      "$TMUX_BIN" -L sakura-shell -f "$DIR/inner.tmux.conf" new-session -A -s "$SAKURA_ID" -t sakura-home \; select-window -t "$win"
+    else
+      "$TMUX_BIN" -L sakura-shell -f "$DIR/inner.tmux.conf" new-session -A -s "$SAKURA_ID" -t sakura-home
+    fi
     # The box just closed. Hidden (ctrl-]) -> tabs still exist, do nothing. Every tab exited ->
     # close this window, like `exit` in a normal terminal.
     inner has-session -t sakura-home 2>/dev/null || outer kill-session -t "$SAKURA_ID" 2>/dev/null
@@ -163,6 +206,40 @@ case "$1" in
     ;;
   fx)
     fx "$2" "$3"
+    ;;
+  mode)
+    # terminal-only mode: the shell box fills the whole window (the scene idles behind it); desk mode
+    # is the torii box over the scene. Applies to every open window right away.
+    case "$2" in
+      terminal) want=terminal ;;
+      desk)     want=desk ;;
+      toggle|"") if [ -e "$MODE" ]; then want=desk; else want=terminal; fi ;;
+      status)   if [ -e "$MODE" ]; then echo "mode: terminal only"; else echo "mode: desk"; fi; exit 0 ;;
+      *) echo "usage: sakura-desk mode [terminal | desk | toggle | status]" >&2; exit 2 ;;
+    esac
+    mkdir -p "$(dirname "$MODE")"
+    if [ "$want" = terminal ]; then touch "$MODE"; else rm -f "$MODE"; fi
+    inner set -g @sakura_mode "$want" 2>/dev/null
+    mkdir -p "$STATE"
+    if [ "$want" = terminal ]; then
+      for row in $(outer list-clients -F '#{client_name}:#{session_name}' 2>/dev/null); do
+        c=${row%%:*} sid=${row#*:} pid=${sid#sakura-}
+        inner display -p -t "$sid:" '#{window_id}' > "$STATE/sakura-direct-$pid.win" 2>/dev/null
+        touch "$STATE/$sid.switch"
+        outer detach-client -t "$c" 2>/dev/null
+      done
+    else
+      for row in $(inner list-clients -F '#{client_name}:#{session_name}' 2>/dev/null); do
+        c=${row%%:*} sid=${row#*:}
+        case "$sid" in sakura-direct-*) ;; *) continue ;; esac
+        pid=${sid#sakura-direct-}
+        inner display -p -t "$sid:" '#{window_id}' > "$STATE/sakura-$pid.win" 2>/dev/null
+        touch "$STATE/$sid.switch"
+        inner detach-client -t "$c" 2>/dev/null
+      done
+    fi
+    [ -t 1 ] && echo "sakura desk: $want mode"
+    exit 0
     ;;
   off)
     touch "$OFF" && echo "sakura desk is OFF: new Terminal windows open as a normal shell. ('sakura-desk on' to undo)"
@@ -205,8 +282,19 @@ case "$1" in
     shift
     exec python3 "$DIR/dormant.py" "$@"
     ;;
+  constellation)
+    shift
+    exec python3 "$DIR/constellation.py" "$@"
+    ;;
+  unlock)
+    exec python3 "$DIR/constellation.py" unlock
+    ;;
+  garden)
+    shift
+    exec python3 "$DIR/garden.py" "$@"
+    ;;
   *)
-    echo "usage: sakura-desk off | on | status | tabs | intro on|off | settings | reload | dormant [now|on|off|MINUTES] | play LINK" >&2
+    echo "usage: sakura-desk off | on | status | tabs | mode [terminal|desk] | intro on|off | settings | reload | dormant [now|on|off|MINUTES] | constellation [set|clear|status] | unlock | garden | play LINK" >&2
     exit 2
     ;;
 esac

@@ -3,6 +3,8 @@
 
     bar.py tab PROFILE                      quota badge for a tab, e.g. "▓▓▓▓░ 77%" (status line)
     bar.py -S SOCKET click RANGE CLIENT SESSION   a bar button was clicked: new | best | shell | accounts | vpn | rename | close | hide
+                                            | dev | media | projects (popup panels: devtools.py, media.py, projects.py)
+                                            | split | tabs | gN (tabs.py) | mode (desk.sh mode)
     bar.py -S SOCKET new PROFILE            open a tab running Claude on PROFILE
     bar.py -S SOCKET best                   open a tab on the Claude account with the most headroom
 
@@ -14,6 +16,11 @@ SAKURA_ACCOUNTS_CMD (default "clausona use").
 import json, os, shlex, shutil, subprocess, sys, time
 
 CACHE = os.path.expanduser("~/.cache/sakura/quota.json")
+PANELS = {                                                          # button → (script, width, height, colour, title)
+    "dev": ("devtools.py", 84, 21, "#e0c48c", " ⚙ euphoria-native "),
+    "media": ("media.py", 84, 24, "#c9a8e8", " ♪ media "),
+    "projects": ("projects.py", 84, 26, "#f4b6cc", " ◇ projects "),
+}
 TMUX = shutil.which("tmux") or "/opt/homebrew/bin/tmux"
 GREEN, GOLD, RED, DIM = "#9be3a5", "#f2d37e", "#ff8a8a", "#8f7f88"
 
@@ -160,10 +167,19 @@ def main(argv):
             if what == "rename":
                 name = tmux(sock, "display", "-p", "-t", here, "#{window_name}").stdout.strip()
                 tmux(sock, "command-prompt", "-t", client, "-p", f"rename tab {label} to:", "-I", name,
-                     f"rename-window -t '{here}' -- '%%'")
+                     f"rename-window -t '{here}' -- '%%' ; set-option -w -t '{here}' @named 1")
             else:                                                   # asks first: a stray click can't kill a Claude
                 tmux(sock, "confirm-before", "-t", client, "-p", f"close tab {label}? (y/n)",
                      f"kill-window -t '{here}'")
+        elif what in ("split", "tabs") or (what[:1] == "g" and what[1:].isdigit()):   # tabs.py
+            tabs = [sys.executable, os.path.join(os.path.dirname(os.path.realpath(__file__)), "tabs.py"), "-S", sock]
+            args = (["viewmany", client, session] if what == "split" else ["menu", client, session]
+                    if what == "tabs" else ["collapse", what])
+            subprocess.run(tabs + args, stdin=subprocess.DEVNULL, capture_output=True, timeout=10)
+        elif what == "mode":                                        # terminal only <-> desk
+            subprocess.Popen(["sh", os.path.join(os.path.dirname(os.path.realpath(__file__)), "desk.sh"), "mode", "toggle"],
+                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                             start_new_session=True)
         elif what == "hide" and session:                            # same as ctrl-], which stays as the fallback
             subprocess.run(["sh", os.path.join(os.path.dirname(os.path.realpath(__file__)), "desk.sh"), "hide",
                             session, client], stdin=subprocess.DEVNULL, capture_output=True, timeout=5)
@@ -174,6 +190,15 @@ def main(argv):
             vpn = os.path.join(os.path.dirname(os.path.realpath(__file__)), "vpn.py")
             tmux(sock, "display-popup", "-c", client, "-E", "-w", "76", "-h", "22", "-b", "rounded",
                  "-S", "fg=#a8d8c8", "-T", " vpn ", f"python3 {shlex.quote(vpn)} -S {shlex.quote(sock)}")
+        elif what in PANELS:                                        # dev tools, media, projects (panel.py)
+            script, w, h, colour, title = PANELS[what]
+            path = os.path.join(os.path.dirname(os.path.realpath(__file__)), script)
+            size = tmux(sock, "display", "-p", "-c", client, "#{client_width} #{client_height}").stdout.split()
+            if len(size) == 2 and size[0].isdigit() and size[1].isdigit():  # never bigger than the box
+                w, h = min(w, int(size[0])), min(h, int(size[1]))
+            tmux(sock, "display-popup", "-c", client, "-E", "-w", str(w), "-h", str(h), "-b", "rounded",
+                 "-S", f"fg={colour}", "-T", title,
+                 f"python3 {shlex.quote(path)} -S {shlex.quote(sock)} {shlex.quote(session)}")
     return 0
 
 

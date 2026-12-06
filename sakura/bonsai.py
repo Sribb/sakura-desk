@@ -360,17 +360,26 @@ def to_cells(px):
 
 
 class Tree:
-    def __init__(self, W, soil, bx, TW, TH, deck_top, rng):
+    def __init__(self, W, soil, bx, TW, TH, deck_top, rng, scale=1.0):
+        """`scale` < 1: the same tree, younger. It's designed at full size (so it's the same shape
+        at every age), then drawn smaller (the growing garden, garden.py)."""
         Wb, Hb = TW, 2 * TH
         best, style = None, rng.choice(STYLES)                 # vary the style; polish within it
         for _ in range(6):
-            r = random.Random(rng.random())
+            sd = rng.random()
+            r = random.Random(sd)
             limbs, pads = design(r, Wb, Hb, style)
             fit(limbs, pads, Wb, Hb)
             s = score(pads, Wb)
             if best is None or s > best[0]:
-                best = (s, style, limbs, pads, r)
-        _, self.style, limbs, pads, r = best
+                best = (s, style, limbs, pads, r, sd)
+        _, self.style, limbs, pads, r, sd = best
+        if scale != 1.0:
+            for lb in limbs:
+                lb.pts = [(x * scale, y * scale, rad * scale) for x, y, rad in lb.pts]
+            for p in pads:
+                p.x, p.y, p.w, p.h = p.x * scale, p.y * scale, p.w * scale, p.h * scale
+            Wb, Hb = Wb * scale, Hb * scale
         Y0 = 2 * soil
         px = paint_tree(limbs, pads, r, bx, Y0, 0, W - 1, max(0, Y0 - Hb - 2))
         self.cells = to_cells(px)
@@ -380,6 +389,7 @@ class Tree:
         # the pot sits off-centre, under the heavier side of the canopy, as bonsai are planted
         mass = sum(p.w * p.h for p in pads) or 1.0
         lean = 1 if sum(p.x * p.w * p.h for p in pads) / mass >= 0 else -1
+        r = random.Random(sd * 7.3)                            # its own dice: the same pot at every age
         half = max(6, round(Wb * r.uniform(0.21, 0.26)))
         cx = bx + round(lean * half * r.uniform(0.08, 0.22))
         cx = max(half + 2, min(W - half - 6, cx))

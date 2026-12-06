@@ -17,7 +17,7 @@ import fcntl, os, pwd, re, select, signal, subprocess, sys, termios, time
 HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, HERE)
 from art import MODES, sgr  # noqa: E402
-from scene import Scene, desk_box, shell_size  # noqa: E402
+from scene import Scene, desk_box, shell_size, terminal_mode  # noqa: E402
 try:
     import config  # noqa: E402  (your settings: ~/.config/sakura/settings.toml)
 except Exception:                                                   # never let a bad settings module stop the desk
@@ -314,7 +314,8 @@ def main():
             out.write(render(frame, prev))
             out.flush()
             prev = frame
-            fps = 30 if scene.fx else 2 if dormant_on else desk_fps if desk else 20 if scene.W * scene.H <= 5000 else 15  # desk: go easy
+            covered = desk and scene.box_open and not scene.fx and terminal_mode()  # terminal-only: nobody sees it
+            fps = 30 if scene.fx else 2 if dormant_on or covered else min(9, desk_fps) if desk and scene.box_open else desk_fps if desk else 20 if scene.W * scene.H <= 5000 else 15  # desk: go easy
             wait = max(0.0, 1 / fps - (time.monotonic() - now))
             ready, _, _ = select.select([fd], [], [], min(wait, 0.05) if carry else wait)
             data = b""

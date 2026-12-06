@@ -3,8 +3,8 @@
 
 After a while with no typing or clicking in a window (10 minutes to start), the shell box fades
 out and the window shows the desk's art, a big clock, your Claude accounts' usage and what each
-tab is doing. Your Claudes keep running underneath. Any key or click brings you back (the
-constellation lock will sit here later).
+tab is doing. Your Claudes keep running underneath. Any key or click brings you back, or, once
+you've set one (`sakura-desk constellation`), only your secret star shape does (constellation.py).
 
     sakura-desk dormant now        go dormant in this window right away (to see it)
     sakura-desk dormant 15         go dormant after 15 minutes without input
@@ -129,7 +129,7 @@ def busy():
     """A popup you type into is open (the fisherman's log, the VPN screen, the accounts picker).
     Typing in a popup never shows up as tmux activity, so never sleep while one is up."""
     try:
-        r = subprocess.run(["pgrep", "-f", r"sakura/tracker\.py|sakura/vpn\.py -S|clausona use"],
+        r = subprocess.run(["pgrep", "-f", r"sakura/tracker\.py|sakura/vpn\.py -S|clausona use|sakura/(devtools|projects|media)\.py -S"],
                            stdin=subprocess.DEVNULL, capture_output=True, timeout=2)
         return bool(r.stdout.strip())
     except (OSError, subprocess.SubprocessError):
@@ -402,7 +402,8 @@ class Night:
             x = x0
             for text, c in segs:
                 x = self.put(f, x, y + i, text, c)
-        hint = "any key or click to come back"
+        hint = getattr(self, "hint", None)                      # the constellation lock sets its own
+        hint = "any key or click to come back" if hint is None else hint
         self.put(f, (W - len(hint)) // 2, H - 1, hint, mix(SOFT, BLACK, 0.35))
 
 
@@ -453,14 +454,27 @@ def screen(sid, client, w, h):
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
     signal.signal(signal.SIGHUP, lambda *_: sys.exit(0))
     resized, sized_at = False, time.monotonic()
+    lock, slept_at = None, time.time()
     try:
-        tty.setraw(fd)
-        out.write("\x1b[?1049h\x1b[?25l\x1b[?1000h\x1b[?1006h\x1b[0m\x1b[2J")
         W, H = os.get_terminal_size()
+        try:                                                    # the constellation lock, if a shape is set
+            sys.path.insert(0, HERE)
+            import constellation
+            stored = constellation.load()
+            lock = constellation.Lock(W, H, stored) if stored and W >= 30 and H >= 14 else None
+        except Exception:
+            lock = None
+        tty.setraw(fd)
+        out.write("\x1b[?1049h\x1b[?25l\x1b[?1000h\x1b[?1002h\x1b[?1006h\x1b[0m\x1b[2J")
         night, prev, last = Night(W, H), None, time.monotonic()
         while True:
             now = time.monotonic()
             dt, last = min(0.25, now - last), now
+            if lock is not None:
+                lock.tick(now)
+                if lock.done(now) or constellation.unlocked_since(slept_at):
+                    return                                      # the right shape, or `sakura-desk unlock`
+                night.hint = lock.hint(now)
             if now - sized_at > 2:                              # window resized: close, to reopen to fit
                 sized_at = now
                 size = tmux(OUTER, "display", "-p", "-c", client, "#{client_width} #{client_height}").split()
@@ -470,15 +484,21 @@ def screen(sid, client, w, h):
             if night.W >= 20 and night.H >= 8:
                 night.art()                                     # the light changes with the hour
                 f = night.frame(now, dt)
+                if lock is not None:
+                    lock.draw(f, now)
                 out.write(render(f, prev))
                 out.flush()
                 prev = f
-            if select.select([fd], [], [], max(0.0, 1 / 8 - (time.monotonic() - now)))[0]:
-                if os.read(fd, 1024):                           # any key or click: wake up
+            fps = 1 / 30 if lock is not None and lock.revealed(now) else 1 / 8   # smooth while you trace
+            if select.select([fd], [], [], max(0.0, fps - (time.monotonic() - now)))[0]:
+                data = os.read(fd, 1024)
+                if data and lock is None:                       # any key or click: wake up
                     return
+                if data:
+                    lock.feed(data, time.monotonic())
     finally:
         try:
-            out.write("\x1b[?1000l\x1b[?1006l\x1b[0m\x1b[2J\x1b[?25h\x1b[?1049l")
+            out.write("\x1b[?1000l\x1b[?1002l\x1b[?1006l\x1b[0m\x1b[2J\x1b[?25h\x1b[?1049l")
             out.flush()
             termios.tcsetattr(fd, termios.TCSANOW, old)
         except (OSError, termios.error):
@@ -488,7 +508,7 @@ def screen(sid, client, w, h):
         else:
             open(state(sid, "woke"), "w").close()               # waking counts as activity
             if not os.environ.get("SAKURA_DORMANT_NOSHOW"):     # the box fades back in once the popup closes
-                subprocess.Popen(["sh", "-c", f"sleep 0.3; sh '{os.path.join(HERE, 'desk.sh')}' show '{sid}'"],
+                subprocess.Popen(["sh", "-c", f"sleep 0.1; sh '{os.path.join(HERE, 'desk.sh')}' show '{sid}'"],
                                  start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                  stderr=subprocess.DEVNULL)
 
